@@ -1,7 +1,8 @@
 plugins { id "com.android.application" }
+def build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 android {
     namespace "vn.autoclick"
     compileSdk 34
-    defaultConfig { applicationId "vn.autoclick"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
+    defaultConfig { applicationId "vn.autoclick"; minSdk 26; targetSdk 34; versionCode build; versionName "1.1.${build}" }
     signingConfigs { debug { storeFile file("debug.keystore") } }
 }

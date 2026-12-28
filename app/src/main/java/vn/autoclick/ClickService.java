@@ -29,7 +29,7 @@ public class ClickService extends AccessibilityService {
     // cài đặt chung
     private int loops = 0, jitter = 0, randomDelay = 0, countdown = 0, minutes = 0;
 
-    private boolean running;
+    private boolean running, hidden;
     private int index, done, loopCount, run;
 
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
@@ -93,24 +93,28 @@ public class ClickService extends AccessibilityService {
     private TextView barButton(String text, Runnable action) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(22);
-        t.setTextColor(Color.WHITE);
+        t.setTextSize(20);
+        t.setTextColor(Ui.text(this));
         t.setGravity(Gravity.CENTER);
         t.setOnClickListener(v -> action.run());
-        bar.addView(t, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        bar.addView(t, new LinearLayout.LayoutParams(dp(prefs.getInt("horizontal", 0) == 1 ? 36 : 44), dp(40)));
         return t;
     }
 
     void showBar() {
         if (bar != null) return;
         bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackground(round(0xDD202124, dp(22)));
-        playButton = barButton("▶", () -> { if (running) stop(); else start(); });
+        boolean horizontal = prefs.getInt("horizontal", 0) == 1;
+        bar.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        bar.setBackground(round(Ui.card(this), dp(22)));
+        bar.setElevation(dp(6));
+        bar.setAlpha(prefs.getInt("barAlpha", 100) / 100f);
+        playButton = barButton(running ? "■" : "▶", () -> { if (running) stop(); else start(); });
         barButton("＋", () -> add(false));
         barButton("↗", () -> add(true));
         barButton("－", this::removeLast);
         barButton("●", this::record);
+        barButton("👁", this::toggleMarkers);
         barButton("⚙", this::settings);
         TextView move = barButton("✥", () -> { });
         barButton("✕", () -> { stop(); save(); hideAll(); });
@@ -172,12 +176,12 @@ public class ClickService extends AccessibilityService {
     }
 
     private void marker(Step s, String label, boolean end) {
-        int size = dp(40);
+        int size = dp(prefs.getInt("markerSize", 40));
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
-        GradientDrawable bg = round(end ? 0x99FF9800 : 0x992196F3, size / 2);
+        GradientDrawable bg = round(end ? 0x99FF9800 : 0x994F6BFF, size / 2);
         bg.setStroke(dp(2), Color.WHITE);
         t.setBackground(bg);
         WindowManager.LayoutParams p = params(size, size);
@@ -199,12 +203,14 @@ public class ClickService extends AccessibilityService {
             if (touchable) p.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             else p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             v.setAlpha(touchable ? 1f : 0.35f);
+            v.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
             wm.updateViewLayout(v, p);
         }
     }
 
     private void add(boolean swipe) {
         if (running) return;
+        hidden = false;
         Point size = new Point();
         wm.getDefaultDisplay().getRealSize(size);
         Step s = new Step();
@@ -236,7 +242,7 @@ public class ClickService extends AccessibilityService {
         setTouchable(false);
         if (countdown > 0) toast("Bắt đầu sau " + countdown + " giây");
         if (minutes > 0)
-            handler.postDelayed(() -> { if (id == run) stop(); }, countdown * 1000L + minutes * 60000L);
+            handler.postDelayed(() -> { if (id == run) finish(); }, countdown * 1000L + minutes * 60000L);
         handler.postDelayed(() -> next(id), countdown * 1000L + 100);
     }
 
@@ -283,7 +289,7 @@ public class ClickService extends AccessibilityService {
             index = groupEnd;
             if (index >= steps.size()) {
                 index = 0;
-                if (loops > 0 && ++loopCount >= loops) { stop(); toast("Đã chạy xong"); return; }
+                if (loops > 0 && ++loopCount >= loops) { finish(); return; }
             }
         }
         handler.postDelayed(() -> next(id), Math.max(1, wait));
@@ -341,9 +347,10 @@ public class ClickService extends AccessibilityService {
         TextView t = new TextView(this);
         t.setText(title);
         t.setTextSize(18);
+        t.setTextColor(Ui.text(this));
         box.addView(t);
-        ScrollView scroll = new ScrollView(new ContextThemeWrapper(this, android.R.style.Theme_Material_Light));
-        scroll.setBackground(round(Color.WHITE, dp(16)));
+        ScrollView scroll = new ScrollView(ui());
+        scroll.setBackground(round(Ui.card(this), dp(16)));
         scroll.addView(box);
         WindowManager.LayoutParams p = params(dp(300), dp(420));
         p.flags = 0; // cho phép gõ bàn phím
@@ -357,7 +364,7 @@ public class ClickService extends AccessibilityService {
         if (panel != null) { wm.removeView(panel); panel = null; }
     }
 
-    private Context ui() { return new ContextThemeWrapper(this, android.R.style.Theme_Material_Light); }
+    private Context ui() { return Ui.themed(this); }
 
     private EditText field(LinearLayout box, String label, long value) {
         TextView t = new TextView(ui());
@@ -400,6 +407,26 @@ public class ClickService extends AccessibilityService {
             save();
             closePanel();
         });
+        button(box, "Chạy thử điểm này", () -> {
+            closePanel();
+            setTouchable(false);
+            GestureDescription.Builder g = new GestureDescription.Builder();
+            g.addStroke(new GestureDescription.StrokeDescription(path(s), 0, number(hold, 1, 59000)));
+            handler.postDelayed(() -> {
+                dispatchGesture(g.build(), null, null);
+                handler.postDelayed(() -> { if (!running) setTouchable(true); }, number(hold, 1, 59000) + 200L);
+            }, 200);
+        });
+        button(box, "Nhân đôi", () -> {
+            try {
+                Step copy = Step.fromJson(s.toJson());
+                copy.x += dp(24); copy.y += dp(24); copy.x2 += dp(24); copy.y2 += dp(24);
+                steps.add(steps.indexOf(s) + 1, copy);
+            } catch (JSONException e) { throw new IllegalStateException(e); }
+            closePanel(); drawMarkers(); save();
+        });
+        if (i > 0) button(box, "Đưa lên trước", () -> move(i, i - 1));
+        if (i < steps.size() - 1) button(box, "Đưa ra sau", () -> move(i, i + 1));
         button(box, "Xóa điểm này", () -> { steps.remove(s); closePanel(); drawMarkers(); save(); });
         button(box, "Đóng", this::closePanel);
     }
@@ -421,6 +448,10 @@ public class ClickService extends AccessibilityService {
             save();
         };
         button(box, "Lưu", () -> { apply.run(); closePanel(); });
+        button(box, "Tốc độ nhanh (chờ 100 ms)", () -> speed(100));
+        button(box, "Tốc độ vừa (chờ 500 ms)", () -> speed(500));
+        button(box, "Tốc độ chậm (chờ 2 giây)", () -> speed(2000));
+        button(box, "Xóa tất cả điểm", () -> { steps.clear(); closePanel(); drawMarkers(); save(); });
 
         TextView t = new TextView(ui());
         t.setText("\nHồ sơ (ví dụ: tên game)");
@@ -455,6 +486,53 @@ public class ClickService extends AccessibilityService {
             } else toast("Không đọc được cấu hình");
         });
         button(box, "Đóng", this::closePanel);
+    }
+
+    // ---------- tiện ích ----------
+
+    /** Vẽ lại thanh nổi sau khi đổi giao diện. */
+    void refresh() {
+        if (bar == null || recorder != null) return;
+        closePanel();
+        WindowManager.LayoutParams old = (WindowManager.LayoutParams) bar.getLayoutParams();
+        int x = old.x, y = old.y;
+        wm.removeView(bar);
+        bar = null;
+        showBar();
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) bar.getLayoutParams();
+        p.x = x; p.y = y;
+        wm.updateViewLayout(bar, p);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        refresh();
+    }
+
+    private void toggleMarkers() {
+        hidden = !hidden;
+        setTouchable(!running);
+        toast(hidden ? "Đã ẩn các điểm" : "Đã hiện các điểm");
+    }
+
+    private void finish() {
+        stop();
+        toast("Đã chạy xong");
+        if (prefs.getInt("vibrate", 1) == 1)
+            ((Vibrator) getSystemService(VIBRATOR_SERVICE))
+                .vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE));
+    }
+
+    private void move(int from, int to) {
+        Collections.swap(steps, from, to);
+        closePanel(); drawMarkers(); save();
+    }
+
+    private void speed(long delay) {
+        for (Step s : steps) s.delay = delay;
+        save();
+        closePanel();
+        toast("Đã đặt cho " + steps.size() + " điểm");
     }
 
     // ---------- lưu / tải ----------

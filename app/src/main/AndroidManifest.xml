@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Auto Click" android:icon="@android:drawable/ic_menu_compass">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application android:label="Auto Click VN" android:icon="@android:drawable/ic_menu_compass">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
