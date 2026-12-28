@@ -24,7 +24,7 @@ public class ClickService extends AccessibilityService {
     private final List<View> markers = new ArrayList<>();
     private LinearLayout bar;
     private View panel, recorder;
-    private TextView playButton;
+    private ImageView playButton;
 
     // cài đặt chung
     private int loops = 0, jitter = 0, randomDelay = 0, countdown = 0, minutes = 0;
@@ -90,39 +90,61 @@ public class ClickService extends AccessibilityService {
         return d;
     }
 
-    private TextView barButton(String text, Runnable action) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(20);
-        t.setTextColor(Ui.text(this));
-        t.setGravity(Gravity.CENTER);
-        t.setOnClickListener(v -> action.run());
-        bar.addView(t, new LinearLayout.LayoutParams(dp(prefs.getInt("horizontal", 0) == 1 ? 36 : 44), dp(40)));
-        return t;
+    private ImageView barButton(int icon, String description, Runnable action) {
+        ImageView v = new ImageView(this);
+        v.setImageResource(icon);
+        v.setColorFilter(Ui.text(this));
+        v.setContentDescription(description);
+        v.setPadding(dp(8), dp(8), dp(8), dp(8));
+        v.setOnClickListener(x -> action.run());
+        boolean horizontal = prefs.getInt("horizontal", 0) == 1;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(horizontal ? 36 : 40), dp(40));
+        p.setMargins(dp(1), dp(1), dp(1), dp(1));
+        bar.addView(v, p);
+        return v;
     }
 
     void showBar() {
         if (bar != null) return;
         bar = new LinearLayout(this);
         boolean horizontal = prefs.getInt("horizontal", 0) == 1;
+        boolean collapsed = prefs.getBoolean("collapsed", false);
         bar.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        bar.setBackground(round(Ui.card(this), dp(22)));
+        bar.setBackground(round(Ui.card(this), dp(24)));
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
         bar.setElevation(dp(6));
         bar.setAlpha(prefs.getInt("barAlpha", 100) / 100f);
-        playButton = barButton(running ? "■" : "▶", () -> { if (running) stop(); else start(); });
-        barButton("＋", () -> add(false));
-        barButton("↗", () -> add(true));
-        barButton("－", this::removeLast);
-        barButton("●", this::record);
-        barButton("👁", this::toggleMarkers);
-        barButton("⚙", this::settings);
-        TextView move = barButton("✥", () -> { });
-        barButton("✕", () -> { stop(); save(); hideAll(); });
+        playButton = barButton(running ? R.drawable.ic_stop : R.drawable.ic_play, "Chạy hoặc dừng",
+            () -> { if (running) stop(); else start(); });
+        playButton.setBackground(round(Ui.accent(this), dp(20)));
+        playButton.setColorFilter(Ui.onAccent(this));
+        if (!collapsed) {
+            barButton(R.drawable.ic_add, "Thêm điểm", () -> add(false));
+            barButton(R.drawable.ic_swipe, "Thêm vuốt", () -> add(true));
+            barButton(R.drawable.ic_remove, "Xóa điểm cuối", this::removeLast);
+            barButton(R.drawable.ic_record, "Ghi thao tác", this::record).setColorFilter(0xFFE5484D);
+            barButton(R.drawable.ic_eye, "Ẩn hiện điểm", this::toggleMarkers);
+            barButton(R.drawable.ic_tune, "Cài đặt chạy", this::settings);
+        }
+        barButton(R.drawable.ic_more, "Thu gọn hoặc mở rộng", () -> {
+            prefs.edit().putBoolean("collapsed", !collapsed).apply();
+            refresh();
+        });
+        ImageView move = barButton(R.drawable.ic_move, "Di chuyển", () -> { });
+        if (!collapsed) barButton(R.drawable.ic_close, "Ẩn thanh", () -> { stop(); save(); hideAll(); });
         WindowManager.LayoutParams p = params(-2, -2);
-        p.x = 0;
+        p.x = dp(4);
         p.y = dp(120);
         drag(move, bar, p, null, null);
         wm.addView(bar, p);
+        drawMarkers();
+    }
+
+    /** Nạp lại macro đang chọn sau khi app thay đổi nó. */
+    void reload() {
+        stop();
+        closePanel();
+        load(prefs.getString("current", null));
         drawMarkers();
     }
 
@@ -181,7 +203,7 @@ public class ClickService extends AccessibilityService {
         t.setText(label);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
-        GradientDrawable bg = round(end ? 0x99FF9800 : 0x994F6BFF, size / 2);
+        GradientDrawable bg = round(end ? 0x99FF9800 : (Ui.accent(this) & 0x00FFFFFF) | 0xAA000000, size / 2);
         bg.setStroke(dp(2), Color.WHITE);
         t.setBackground(bg);
         WindowManager.LayoutParams p = params(size, size);
@@ -238,7 +260,7 @@ public class ClickService extends AccessibilityService {
         running = true;
         index = done = loopCount = 0;
         int id = ++run;
-        playButton.setText("■");
+        playButton.setImageResource(R.drawable.ic_stop);
         setTouchable(false);
         if (countdown > 0) toast("Bắt đầu sau " + countdown + " giây");
         if (minutes > 0)
@@ -250,7 +272,7 @@ public class ClickService extends AccessibilityService {
         if (!running) return;
         running = false;
         run++;
-        if (playButton != null) playButton.setText("▶");
+        if (playButton != null) playButton.setImageResource(R.drawable.ic_play);
         setTouchable(true);
     }
 
@@ -283,7 +305,7 @@ public class ClickService extends AccessibilityService {
     private void advance(int id, int groupEnd) {
         if (id != run) return;
         Step s = steps.get(index);
-        long wait = s.delay + (randomDelay > 0 ? random.nextInt(randomDelay + 1) : 0);
+        long wait = s.delay * 100 / prefs.getInt("speed", 100) + (randomDelay > 0 ? random.nextInt(randomDelay + 1) : 0);
         if (++done >= s.repeat) {
             done = 0;
             index = groupEnd;

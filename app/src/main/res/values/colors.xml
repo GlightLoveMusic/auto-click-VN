@@ -1,0 +1,8 @@
+<resources>
+    <color name="icon_blue">#FF4F6BFF</color>
+    <color name="icon_dark">#FF121318</color>
+    <color name="icon_light">#FFF2F3F8</color>
+    <color name="icon_purple">#FF8B5CF6</color>
+    <color name="icon_green">#FF16A36A</color>
+    <color name="icon_red">#FFE5484D</color>
+</resources>

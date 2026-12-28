@@ -3,6 +3,10 @@ def build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 android {
     namespace "vn.autoclick"
     compileSdk 34
-    defaultConfig { applicationId "vn.autoclick"; minSdk 26; targetSdk 34; versionCode build; versionName "1.1.${build}" }
+    defaultConfig { applicationId "vn.autoclick"; minSdk 26; targetSdk 34; versionCode build; versionName "1.2.${build}" }
     signingConfigs { debug { storeFile file("debug.keystore") } }
+}
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20240303"
 }

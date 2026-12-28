@@ -8,7 +8,14 @@ import android.view.ContextThemeWrapper;
 
 /** Màu sắc và tiện ích giao diện dùng chung. */
 class Ui {
-    static final int ACCENT = 0xFF4F6BFF;
+    static int accent(Context c) { return prefs(c).getInt("accent", 0xFF4F6BFF); }
+
+    /** Màu chữ/biểu tượng đọc được trên nền màu nhấn. */
+    static int onAccent(Context c) {
+        int a = accent(c);
+        int light = (((a >> 16) & 255) * 299 + ((a >> 8) & 255) * 587 + (a & 255) * 114) / 1000;
+        return light > 160 ? 0xFF1B1C22 : 0xFFFFFFFF;
+    }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("auto", Context.MODE_PRIVATE); }
 
