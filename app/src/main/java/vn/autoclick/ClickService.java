@@ -1,0 +1,489 @@
+package vn.autoclick;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.os.*;
+import android.text.InputType;
+import android.view.*;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
+
+public class ClickService extends AccessibilityService {
+    static ClickService instance;
+
+    private WindowManager wm;
+    private SharedPreferences prefs;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Random random = new Random();
+    private final List<Step> steps = new ArrayList<>();
+    private final List<View> markers = new ArrayList<>();
+    private LinearLayout bar;
+    private View panel, recorder;
+    private TextView playButton;
+
+    // cài đặt chung
+    private int loops = 0, jitter = 0, randomDelay = 0, countdown = 0, minutes = 0;
+
+    private boolean running;
+    private int index, done, loopCount, run;
+
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { stop(); }
+    };
+
+    @Override protected void onServiceConnected() {
+        instance = this;
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        prefs = getSharedPreferences("auto", MODE_PRIVATE);
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        load(prefs.getString("current", null));
+        showBar();
+    }
+
+    @Override public void onDestroy() {
+        if (instance == this) {
+            stop();
+            hideAll();
+            unregisterReceiver(screenOff);
+            instance = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    @Override public void onInterrupt() { stop(); }
+
+    @Override protected boolean onKeyEvent(KeyEvent e) {
+        if (running && e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            stop();
+            return true;
+        }
+        return false;
+    }
+
+    // ---------- cửa sổ nổi ----------
+
+    private WindowManager.LayoutParams params(int w, int h) {
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        if (Build.VERSION.SDK_INT >= 28)
+            p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        return p;
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private GradientDrawable round(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(radius);
+        return d;
+    }
+
+    private TextView barButton(String text, Runnable action) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(22);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(v -> action.run());
+        bar.addView(t, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return t;
+    }
+
+    void showBar() {
+        if (bar != null) return;
+        bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setBackground(round(0xDD202124, dp(22)));
+        playButton = barButton("▶", () -> { if (running) stop(); else start(); });
+        barButton("＋", () -> add(false));
+        barButton("↗", () -> add(true));
+        barButton("－", this::removeLast);
+        barButton("●", this::record);
+        barButton("⚙", this::settings);
+        TextView move = barButton("✥", () -> { });
+        barButton("✕", () -> { stop(); save(); hideAll(); });
+        WindowManager.LayoutParams p = params(-2, -2);
+        p.x = 0;
+        p.y = dp(120);
+        drag(move, bar, p, null, null);
+        wm.addView(bar, p);
+        drawMarkers();
+    }
+
+    private void hideAll() {
+        closePanel();
+        if (recorder != null) { wm.removeView(recorder); recorder = null; }
+        clearMarkers();
+        if (bar != null) { wm.removeView(bar); bar = null; }
+    }
+
+    /** Kéo handle để di chuyển window; chạm nhẹ thì gọi tap. */
+    private void drag(View handle, View window, WindowManager.LayoutParams p, Runnable tap, Runnable moved) {
+        final float[] down = new float[4];
+        final boolean[] dragging = new boolean[1];
+        handle.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                down[0] = e.getRawX(); down[1] = e.getRawY(); down[2] = p.x; down[3] = p.y;
+                dragging[0] = false;
+            } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+                if (Math.hypot(dx, dy) > dp(6)) dragging[0] = true;
+                if (dragging[0]) {
+                    p.x = (int) (down[2] + dx);
+                    p.y = (int) (down[3] + dy);
+                    wm.updateViewLayout(window, p);
+                }
+            } else if (e.getAction() == MotionEvent.ACTION_UP) {
+                if (dragging[0] && moved != null) moved.run();
+                else if (!dragging[0] && tap != null) tap.run();
+            }
+            return true;
+        });
+    }
+
+    // ---------- điểm chạm ----------
+
+    private void clearMarkers() {
+        for (View v : markers) wm.removeView(v);
+        markers.clear();
+    }
+
+    private void drawMarkers() {
+        clearMarkers();
+        if (bar == null) return;
+        for (int i = 0; i < steps.size(); i++) {
+            Step s = steps.get(i);
+            marker(s, String.valueOf(i + 1), false);
+            if (s.swipe) marker(s, (i + 1) + "→", true);
+        }
+        setTouchable(!running);
+    }
+
+    private void marker(Step s, String label, boolean end) {
+        int size = dp(40);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable bg = round(end ? 0x99FF9800 : 0x992196F3, size / 2);
+        bg.setStroke(dp(2), Color.WHITE);
+        t.setBackground(bg);
+        WindowManager.LayoutParams p = params(size, size);
+        p.x = (end ? s.x2 : s.x) - size / 2;
+        p.y = (end ? s.y2 : s.y) - size / 2;
+        drag(t, t, p, () -> editStep(s), () -> {
+            if (end) { s.x2 = p.x + size / 2; s.y2 = p.y + size / 2; }
+            else { s.x = p.x + size / 2; s.y = p.y + size / 2; }
+            save();
+        });
+        wm.addView(t, p);
+        markers.add(t);
+    }
+
+    /** Khi đang chạy, điểm đánh dấu phải cho cú chạm đi xuyên qua. */
+    private void setTouchable(boolean touchable) {
+        for (View v : markers) {
+            WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
+            if (touchable) p.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            else p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            v.setAlpha(touchable ? 1f : 0.35f);
+            wm.updateViewLayout(v, p);
+        }
+    }
+
+    private void add(boolean swipe) {
+        if (running) return;
+        Point size = new Point();
+        wm.getDefaultDisplay().getRealSize(size);
+        Step s = new Step();
+        s.swipe = swipe;
+        s.x = size.x / 2 + dp(12) * (steps.size() % 5);
+        s.y = size.y / 2 + dp(12) * (steps.size() % 5);
+        if (swipe) { s.x2 = s.x; s.y2 = s.y - dp(160); s.hold = 300; }
+        steps.add(s);
+        drawMarkers();
+        save();
+    }
+
+    private void removeLast() {
+        if (running || steps.isEmpty()) return;
+        steps.remove(steps.size() - 1);
+        drawMarkers();
+        save();
+    }
+
+    // ---------- chạy ----------
+
+    private void start() {
+        if (steps.isEmpty()) { toast("Chưa có điểm nào"); return; }
+        closePanel();
+        running = true;
+        index = done = loopCount = 0;
+        int id = ++run;
+        playButton.setText("■");
+        setTouchable(false);
+        if (countdown > 0) toast("Bắt đầu sau " + countdown + " giây");
+        if (minutes > 0)
+            handler.postDelayed(() -> { if (id == run) stop(); }, countdown * 1000L + minutes * 60000L);
+        handler.postDelayed(() -> next(id), countdown * 1000L + 100);
+    }
+
+    private void stop() {
+        if (!running) return;
+        running = false;
+        run++;
+        if (playButton != null) playButton.setText("▶");
+        setTouchable(true);
+    }
+
+    private Path path(Step s) {
+        int jx = jitter > 0 ? random.nextInt(2 * jitter + 1) - jitter : 0;
+        int jy = jitter > 0 ? random.nextInt(2 * jitter + 1) - jitter : 0;
+        Path p = new Path();
+        p.moveTo(Math.max(0, s.x + jx), Math.max(0, s.y + jy));
+        if (s.swipe) p.lineTo(Math.max(0, s.x2 + jx), Math.max(0, s.y2 + jy));
+        return p;
+    }
+
+    private void next(int id) {
+        if (id != run) return;
+        // gom các bước "cùng lúc" thành một cử chỉ nhiều ngón
+        int end = index + 1;
+        while (end < steps.size() && steps.get(end).together
+                && end - index < GestureDescription.getMaxStrokeCount()) end++;
+        GestureDescription.Builder g = new GestureDescription.Builder();
+        for (int i = index; i < end; i++)
+            g.addStroke(new GestureDescription.StrokeDescription(path(steps.get(i)), 0, steps.get(i).hold));
+        final int groupEnd = end;
+        boolean ok = dispatchGesture(g.build(), new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription d) { advance(id, groupEnd); }
+            @Override public void onCancelled(GestureDescription d) { advance(id, groupEnd); }
+        }, handler);
+        if (!ok) { stop(); toast("Máy không thực hiện được thao tác"); }
+    }
+
+    private void advance(int id, int groupEnd) {
+        if (id != run) return;
+        Step s = steps.get(index);
+        long wait = s.delay + (randomDelay > 0 ? random.nextInt(randomDelay + 1) : 0);
+        if (++done >= s.repeat) {
+            done = 0;
+            index = groupEnd;
+            if (index >= steps.size()) {
+                index = 0;
+                if (loops > 0 && ++loopCount >= loops) { stop(); toast("Đã chạy xong"); return; }
+            }
+        }
+        handler.postDelayed(() -> next(id), Math.max(1, wait));
+    }
+
+    // ---------- ghi thao tác ----------
+
+    private void record() {
+        if (running || recorder != null) return;
+        closePanel();
+        clearMarkers();
+        steps.clear();
+        TextView t = new TextView(this);
+        t.setText("\nĐANG GHI\nChạm / vuốt trên màn hình.\nChạm góc trên bên trái để kết thúc.");
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setBackgroundColor(0x55FF0000);
+        final float[] down = new float[2];
+        final long[] time = new long[2]; // lúc đặt ngón, lúc nhấc ngón trước
+        t.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                down[0] = e.getRawX(); down[1] = e.getRawY(); time[0] = e.getEventTime();
+            } else if (e.getAction() == MotionEvent.ACTION_UP) {
+                if (down[0] < dp(80) && down[1] < dp(80)) { finishRecord(); return true; }
+                if (!steps.isEmpty()) steps.get(steps.size() - 1).delay = time[0] - time[1];
+                time[1] = e.getEventTime();
+                Step s = new Step();
+                s.x = (int) down[0]; s.y = (int) down[1];
+                s.x2 = (int) e.getRawX(); s.y2 = (int) e.getRawY();
+                s.swipe = Math.hypot(s.x2 - s.x, s.y2 - s.y) > dp(20);
+                s.hold = Math.max(1, Math.min(59000, e.getEventTime() - time[0]));
+                steps.add(s);
+                toast("Đã ghi " + steps.size());
+            }
+            return true;
+        });
+        recorder = t;
+        wm.addView(t, params(-1, -1));
+    }
+
+    private void finishRecord() {
+        wm.removeView(recorder);
+        recorder = null;
+        drawMarkers();
+        save();
+    }
+
+    // ---------- bảng cài đặt ----------
+
+    private LinearLayout openPanel(String title) {
+        closePanel();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(18);
+        box.addView(t);
+        ScrollView scroll = new ScrollView(new ContextThemeWrapper(this, android.R.style.Theme_Material_Light));
+        scroll.setBackground(round(Color.WHITE, dp(16)));
+        scroll.addView(box);
+        WindowManager.LayoutParams p = params(dp(300), dp(420));
+        p.flags = 0; // cho phép gõ bàn phím
+        p.gravity = Gravity.CENTER;
+        panel = scroll;
+        wm.addView(panel, p);
+        return box;
+    }
+
+    private void closePanel() {
+        if (panel != null) { wm.removeView(panel); panel = null; }
+    }
+
+    private Context ui() { return new ContextThemeWrapper(this, android.R.style.Theme_Material_Light); }
+
+    private EditText field(LinearLayout box, String label, long value) {
+        TextView t = new TextView(ui());
+        t.setText(label);
+        box.addView(t);
+        EditText e = new EditText(ui());
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setText(String.valueOf(value));
+        box.addView(e);
+        return e;
+    }
+
+    private void button(LinearLayout box, String text, Runnable action) {
+        Button b = new Button(ui());
+        b.setText(text);
+        b.setOnClickListener(v -> action.run());
+        box.addView(b);
+    }
+
+    private static int number(EditText e, int min, int max) {
+        try { return (int) Math.max(min, Math.min(max, Long.parseLong(e.getText().toString()))); }
+        catch (NumberFormatException x) { return min; }
+    }
+
+    private void editStep(Step s) {
+        int i = steps.indexOf(s);
+        LinearLayout box = openPanel((s.swipe ? "Vuốt " : "Điểm ") + (i + 1));
+        EditText delay = field(box, "Chờ sau thao tác (ms)", s.delay);
+        EditText hold = field(box, s.swipe ? "Thời gian vuốt (ms)" : "Thời gian giữ (ms)", s.hold);
+        EditText repeat = field(box, "Lặp lại (lần)", s.repeat);
+        CheckBox together = new CheckBox(ui());
+        together.setText("Bấm cùng lúc với điểm trước");
+        together.setChecked(s.together);
+        if (i > 0) box.addView(together);
+        button(box, "Lưu", () -> {
+            s.delay = number(delay, 0, 3600000);
+            s.hold = number(hold, 1, 59000);
+            s.repeat = number(repeat, 1, 1000000);
+            s.together = together.isChecked();
+            save();
+            closePanel();
+        });
+        button(box, "Xóa điểm này", () -> { steps.remove(s); closePanel(); drawMarkers(); save(); });
+        button(box, "Đóng", this::closePanel);
+    }
+
+    private void settings() {
+        if (running) return;
+        LinearLayout box = openPanel("Cài đặt chung");
+        EditText l = field(box, "Số vòng lặp (0 = vô hạn)", loops);
+        EditText m = field(box, "Tự dừng sau (phút, 0 = tắt)", minutes);
+        EditText c = field(box, "Đếm ngược trước khi chạy (giây)", countdown);
+        EditText j = field(box, "Lệch vị trí ngẫu nhiên (pixel)", jitter);
+        EditText r = field(box, "Cộng thêm độ trễ ngẫu nhiên (ms)", randomDelay);
+        Runnable apply = () -> {
+            loops = number(l, 0, 1000000000);
+            minutes = number(m, 0, 100000);
+            countdown = number(c, 0, 3600);
+            jitter = number(j, 0, 500);
+            randomDelay = number(r, 0, 600000);
+            save();
+        };
+        button(box, "Lưu", () -> { apply.run(); closePanel(); });
+
+        TextView t = new TextView(ui());
+        t.setText("\nHồ sơ (ví dụ: tên game)");
+        box.addView(t);
+        EditText name = new EditText(ui());
+        name.setSingleLine();
+        box.addView(name);
+        button(box, "Lưu thành hồ sơ", () -> {
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) { toast("Nhập tên hồ sơ"); return; }
+            apply.run();
+            prefs.edit().putString("p:" + n, toJson()).apply();
+            settings();
+        });
+        for (String key : new TreeSet<>(prefs.getAll().keySet())) {
+            if (!key.startsWith("p:")) continue;
+            button(box, "Mở: " + key.substring(2), () -> {
+                load(prefs.getString(key, null)); save(); closePanel(); drawMarkers();
+            });
+            button(box, "Xóa: " + key.substring(2), () -> { prefs.edit().remove(key).apply(); settings(); });
+        }
+        ClipboardManager clip = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        button(box, "Sao chép cấu hình", () -> {
+            apply.run();
+            clip.setPrimaryClip(ClipData.newPlainText("autoclick", toJson()));
+            toast("Đã sao chép");
+        });
+        button(box, "Dán cấu hình", () -> {
+            ClipData d = clip.getPrimaryClip();
+            if (d != null && load(String.valueOf(d.getItemAt(0).getText()))) {
+                save(); closePanel(); drawMarkers();
+            } else toast("Không đọc được cấu hình");
+        });
+        button(box, "Đóng", this::closePanel);
+    }
+
+    // ---------- lưu / tải ----------
+
+    private String toJson() {
+        try {
+            JSONArray a = new JSONArray();
+            for (Step s : steps) a.put(s.toJson());
+            return new JSONObject().put("steps", a).put("loops", loops).put("minutes", minutes)
+                .put("countdown", countdown).put("jitter", jitter).put("randomDelay", randomDelay).toString();
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private boolean load(String json) {
+        if (json == null) return false;
+        try {
+            JSONObject o = new JSONObject(json);
+            JSONArray a = o.getJSONArray("steps");
+            List<Step> loaded = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) loaded.add(Step.fromJson(a.getJSONObject(i)));
+            steps.clear();
+            steps.addAll(loaded);
+            loops = o.optInt("loops"); minutes = o.optInt("minutes"); countdown = o.optInt("countdown");
+            jitter = o.optInt("jitter"); randomDelay = o.optInt("randomDelay");
+            return true;
+        } catch (JSONException e) { return false; }
+    }
+
+    private void save() { prefs.edit().putString("current", toJson()).apply(); }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+}
