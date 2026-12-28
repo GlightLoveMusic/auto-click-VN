@@ -12,9 +12,7 @@ android {
                 storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias "autoclick"
                 keyPassword System.getenv("KEYSTORE_PASSWORD")
-            } else {
-                storeFile file("debug.keystore")
-            }
+            } // không có biến môi trường thì dùng khóa debug mặc định của máy build
         }
     }
 }
