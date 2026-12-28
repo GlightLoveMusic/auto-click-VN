@@ -56,3 +56,7 @@ Cần JDK 17, Android SDK 34 và Gradle 8.7: `gradle assembleDebug`
 **Glight** – ý tưởng, chủ dự án · [TikTok @glight_777](https://www.tiktok.com/@glight_777)
 
 **Claude** (AI của Anthropic) – viết mã và thiết kế giao diện
+
+## Giấy phép
+
+[MIT](LICENSE). Ảnh đại diện trong `docs/avatar.jpg` và `avatar.jpg` không thuộc giấy phép này.
