@@ -4,7 +4,19 @@ android {
     namespace "vn.autoclick"
     compileSdk 34
     defaultConfig { applicationId "vn.autoclick"; minSdk 26; targetSdk 34; versionCode build; versionName "1.2.${build}" }
-    signingConfigs { debug { storeFile file("debug.keystore") } }
+    signingConfigs {
+        debug {
+            def custom = System.getenv("KEYSTORE_FILE")
+            if (custom) {
+                storeFile file(custom)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias "autoclick"
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            } else {
+                storeFile file("debug.keystore")
+            }
+        }
+    }
 }
 dependencies {
     testImplementation "junit:junit:4.13.2"

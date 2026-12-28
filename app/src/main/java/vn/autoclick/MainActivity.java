@@ -61,35 +61,37 @@ public class MainActivity extends Activity {
 
     private void build() {
         getWindow().setStatusBarColor(Ui.background(this));
-        getWindow().setNavigationBarColor(Ui.card(this));
+        getWindow().setNavigationBarColor(Ui.background(this));
         getWindow().getDecorView().setSystemUiVisibility(Ui.dark(this) ? 0
             : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.background(this));
 
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(20), dp(16), dp(24));
+        page.setPadding(dp(16), dp(20), dp(16), dp(104)); // chừa chỗ cho thanh nổi
         if (tab == 0) home();
         else if (tab == 1) macros();
         else settings();
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         int y = scrollY;
         scroll.post(() -> scroll.scrollTo(0, y));
         scroll.setOnScrollChangeListener((v, sx, sy, ox, oy) -> scrollY = sy);
 
         LinearLayout nav = new LinearLayout(this);
-        nav.setBackgroundColor(Ui.card(this));
+        nav.setBackground(Ui.round(Ui.card(this), dp(30)));
+        nav.setElevation(dp(10));
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
         navItem(nav, 0, R.drawable.ic_home, "Chính");
         navItem(nav, 1, R.drawable.ic_list, "Macro");
         navItem(nav, 2, R.drawable.ic_tune, "Cài đặt");
-        root.addView(nav);
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        np.setMargins(dp(24), 0, dp(24), dp(14));
+        root.addView(nav, np);
         setContentView(root);
     }
 

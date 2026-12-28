@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" font-family="Segoe UI,Roboto,Arial,sans-serif">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4F6BFF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs>
+  <rect width="1200" height="360" rx="32" fill="url(#g)"/>
+  <circle cx="220" cy="155" r="82" fill="none" stroke="#fff" stroke-width="20"/>
+  <path d="M220 155L288 314L220 278L152 314Z" fill="#fff"/>
+  <text x="400" y="175" font-size="80" font-weight="700" fill="#fff">Auto Click VN</text>
+  <text x="404" y="235" font-size="32" fill="#fff" opacity="0.9">Tự động chạm và vuốt trên Android, không cần root</text>
+</svg>

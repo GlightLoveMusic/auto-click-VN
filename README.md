@@ -1,8 +1,10 @@
 <div align="center">
 
-# Auto Click VN
+<img src="docs/banner.svg" alt="Auto Click VN" width="100%">
 
-**Tự động chạm và vuốt trên Android, không cần root**
+[![Build](../../actions/workflows/build.yml/badge.svg)](../../actions/workflows/build.yml)
+[![Phiên bản](https://img.shields.io/github/v/release/GlightLoveMusic/auto-click-VN?label=phi%C3%AAn%20b%E1%BA%A3n)](../../releases/latest)
+![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 
 [**⬇ Tải bản mới nhất**](../../releases/latest)
 
@@ -38,6 +40,14 @@ Android 8.0 trở lên · Không dùng Internet · Tiếng Việt
 App dùng quyền **Trợ năng** để thực hiện thao tác chạm thay bạn, và quyền **Rung** để báo khi chạy xong.
 
 > Một số game và ứng dụng cấm auto click, tài khoản có thể bị khóa. Hãy tự cân nhắc khi dùng.
+
+## Góp ý
+
+Gặp lỗi hoặc muốn thêm tính năng: [tạo Issue](../../issues/new/choose). Xem [lịch sử thay đổi](CHANGELOG.md).
+
+## Tự build
+
+Cần JDK 17, Android SDK 34 và Gradle 8.7: `gradle assembleDebug`
 
 ## Credit
 

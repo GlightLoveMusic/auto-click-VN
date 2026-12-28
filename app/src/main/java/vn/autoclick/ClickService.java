@@ -24,6 +24,7 @@ public class ClickService extends AccessibilityService {
     private final List<View> markers = new ArrayList<>();
     private LinearLayout bar;
     private View panel, recorder;
+    private RibbonView ribbon;
     private ImageView playButton;
 
     // cài đặt chung
@@ -170,6 +171,7 @@ public class ClickService extends AccessibilityService {
                     p.x = (int) (down[2] + dx);
                     p.y = (int) (down[3] + dy);
                     wm.updateViewLayout(window, p);
+                    if (v.getTag() instanceof Runnable) ((Runnable) v.getTag()).run();
                 }
             } else if (e.getAction() == MotionEvent.ACTION_UP) {
                 if (dragging[0] && moved != null) moved.run();
@@ -184,15 +186,26 @@ public class ClickService extends AccessibilityService {
     private void clearMarkers() {
         for (View v : markers) wm.removeView(v);
         markers.clear();
+        if (ribbon != null) { wm.removeView(ribbon); ribbon = null; }
     }
 
     private void drawMarkers() {
         clearMarkers();
         if (bar == null) return;
+        // thêm trước để nằm dưới các điểm đánh dấu
+        ribbon = new RibbonView(this, steps);
+        Point screen = new Point();
+        wm.getDefaultDisplay().getRealSize(screen);
+        WindowManager.LayoutParams rp = params(screen.x, screen.y);
+        rp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        wm.addView(ribbon, rp);
+        // thanh nổi luôn nằm trên dải vuốt
+        WindowManager.LayoutParams bp = (WindowManager.LayoutParams) bar.getLayoutParams();
+        if (bar.isAttachedToWindow()) { wm.removeView(bar); wm.addView(bar, bp); }
         for (int i = 0; i < steps.size(); i++) {
             Step s = steps.get(i);
             marker(s, String.valueOf(i + 1), false);
-            if (s.swipe) marker(s, (i + 1) + "→", true);
+            if (s.swipe) marker(s, (i + 1) + " ⚑", true);
         }
         setTouchable(!running);
     }
@@ -203,8 +216,9 @@ public class ClickService extends AccessibilityService {
         t.setText(label);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
-        GradientDrawable bg = round(end ? 0x99FF9800 : (Ui.accent(this) & 0x00FFFFFF) | 0xAA000000, size / 2);
-        bg.setStroke(dp(2), Color.WHITE);
+        GradientDrawable bg = round(end ? 0xEEFFFFFF : (Ui.accent(this) & 0x00FFFFFF) | (s.swipe ? 0xFF000000 : 0xAA000000), size / 2);
+        bg.setStroke(dp(end ? 3 : 2), end ? Ui.accent(this) : Color.WHITE);
+        if (end) t.setTextColor(0xFF1B1C22);
         t.setBackground(bg);
         WindowManager.LayoutParams p = params(size, size);
         p.x = (end ? s.x2 : s.x) - size / 2;
@@ -214,12 +228,22 @@ public class ClickService extends AccessibilityService {
             else { s.x = p.x + size / 2; s.y = p.y + size / 2; }
             save();
         });
+        t.setTag((Runnable) () -> {
+            if (end) { s.x2 = p.x + size / 2; s.y2 = p.y + size / 2; }
+            else { s.x = p.x + size / 2; s.y = p.y + size / 2; }
+            if (ribbon != null) ribbon.invalidate();
+        });
         wm.addView(t, p);
         markers.add(t);
     }
 
     /** Khi đang chạy, điểm đánh dấu phải cho cú chạm đi xuyên qua. */
     private void setTouchable(boolean touchable) {
+        if (ribbon != null) {
+            ribbon.setAlpha(touchable ? 1f : 0.35f);
+            ribbon.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+            ribbon.invalidate();
+        }
         for (View v : markers) {
             WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
             if (touchable) p.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
