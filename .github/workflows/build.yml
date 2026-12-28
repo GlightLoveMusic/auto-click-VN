@@ -1,5 +1,8 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore: ["**.md", "docs/**"]
 permissions:
   contents: write
 jobs:
@@ -19,5 +22,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk auto-click-vn.apk
-          gh release create "v1.2.$GITHUB_RUN_NUMBER" auto-click-vn.apk --target "$GITHUB_SHA" --title "Auto Click VN 1.2.$GITHUB_RUN_NUMBER" --notes "Tải auto-click-vn.apk để cài."
+          APK="auto-click-vn-v1.2.$GITHUB_RUN_NUMBER.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          gh release create "v1.2.$GITHUB_RUN_NUMBER" "$APK" --target "$GITHUB_SHA" --title "Auto Click VN 1.2.$GITHUB_RUN_NUMBER" --notes "Tải file .apk bên dưới để cài."
