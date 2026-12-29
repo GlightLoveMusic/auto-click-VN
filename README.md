@@ -39,19 +39,15 @@ Android 8.0 trở lên · Không dùng Internet · Tiếng Việt
 
 App dùng quyền **Trợ năng** để thực hiện thao tác chạm thay bạn, và quyền **Rung** để báo khi chạy xong.
 
-> Một số game và ứng dụng cấm auto click, tài khoản có thể bị khóa. Hãy tự cân nhắc khi dùng.
+> Một số game và ứng dụng cấm auto click, tài khoản có thể bị khóa. Hãy tự cân nhắc trước khi sử dụng.
 
 ## Góp ý
 
 Gặp lỗi hoặc muốn thêm tính năng: [tạo Issue](../../issues/new/choose). Xem [lịch sử thay đổi](CHANGELOG.md).
 
-## Tự build
-
-Cần JDK 17, Android SDK 34 và Gradle 8.7: `gradle assembleDebug`
-
 ## Credit
 
-<img src="docs/avatar.jpg" width="96" alt="Glight">
+<img src="docs/glight_777_2026-12-29-19-28-06_1798547286928.jpg" width="96" alt="Glight">
 
 **Glight** – ý tưởng, chủ dự án · [TikTok @glight_777](https://www.tiktok.com/@glight_777)
 
